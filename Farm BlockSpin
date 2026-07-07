@@ -1,0 +1,333 @@
+--==================================================
+-- 🔥 YUPITACTICO HUB • VERSIÓN COMPLETA FINAL
+-- ✅ RAYFIELD + ANTI‑TP + TODAS LAS FUNCIONES
+-- ✅ Sin código repetido ni fallos
+--==================================================
+
+local Rayfield = loadstring(game:HttpGet("https://raw.githubusercontent.com/SiriusSoftwareLtd/Rayfield/main/source.lua", true))()
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local VirtualUser = game:GetService("VirtualUser")
+local LP = Players.LocalPlayer
+
+-- 📁 VARIABLES GENERALES
+local RutaArchivo = "YupitacticoRuta.json"
+local positions = {}
+local RutaVisual = {}
+local PuntoActual = 1
+
+local routeSpeed = 10
+local aiActive = false
+local detectRange = 25
+local speed = 16
+local recording = false
+local playing = false
+local floorFarm = false
+local flyMode = false
+local antiAFK = false
+
+-- 🛡️ ANTI‑TP AVANZADO
+local Pausado = false
+local LIMITE_TP = 120
+local Raiz
+local UltimaPos = Vector3.zero
+local UltimoTP = 0
+
+local function ActualizarPersonaje()
+    local Char = LP.Character or LP.CharacterAdded:Wait()
+    Raiz = Char:WaitForChild("HumanoidRootPart",10)
+    if Raiz then
+        UltimaPos = Raiz.Position
+    end
+end
+
+ActualizarPersonaje()
+LP.CharacterAdded:Connect(function()
+    task.wait(1)
+    ActualizarPersonaje()
+end)
+
+RunService.Heartbeat:Connect(function()
+    if not Raiz or not Raiz.Parent then return end
+    local PosActual = Raiz.Position
+    local Distancia = (PosActual - UltimaPos).Magnitude
+
+    if Distancia > LIMITE_TP and tick() - UltimoTP > 5 then
+        UltimoTP = tick()
+        Pausado = true
+        Rayfield:Notify({
+            Title = "⚠️ TP DEL SERVIDOR",
+            Content = "Pausando AutoFarm...",
+            Duration = 3
+        })
+        task.delay(3, function()
+            Pausado = false
+            Rayfield:Notify({
+                Title = "✅ REANUDADO",
+                Content = "Continuando desde punto "..PuntoActual,
+                Duration = 3
+            })
+        end)
+    end
+    UltimaPos = PosActual
+end)
+
+-- 🎨 GESTIÓN DE RUTA VISUAL
+local function LimpiarPuntos()
+    for _,p in pairs(RutaVisual) do if p then p:Destroy() end end
+    table.clear(RutaVisual)
+end
+
+local function MostrarRuta()
+    LimpiarPuntos()
+    for _,cf in ipairs(positions) do
+        local punto = Instance.new("Part")
+        punto.Shape = Enum.PartType.Ball
+        punto.Size = Vector3.new(1,1,1)
+        punto.Material = Enum.Material.Neon
+        punto.Color = Color3.fromRGB(0,255,0)
+        punto.Anchored = true
+        punto.CanCollide = false
+        punto.CanQuery = false
+        punto.CanTouch = false
+        punto.Transparency = 0.2
+        punto.Position = cf.Position + Vector3.new(0,0.5,0)
+        punto.Parent = workspace
+        RutaVisual[#RutaVisual+1] = punto
+    end
+end
+
+-- 💾 GUARDAR / CARGAR / BORRAR
+local function GuardarRuta()
+    if not writefile then return end
+    local lista = {}
+    for _,cf in ipairs(positions) do
+        local p = cf.Position
+        lista[#lista+1] = {X=p.X, Y=p.Y, Z=p.Z}
+    end
+    writefile(RutaArchivo, HttpService:JSONEncode(lista))
+    Rayfield:Notify({Title="💾 Guardado", Content=#lista.." puntos guardados", Duration=3})
+end
+
+local function CargarRuta()
+    if not (readfile and isfile and isfile(RutaArchivo)) then return end
+    local datos = HttpService:JSONDecode(readfile(RutaArchivo))
+    positions = {}
+    for _,pt in ipairs(datos) do
+        table.insert(positions, CFrame.new(pt.X, pt.Y, pt.Z))
+    end
+    MostrarRuta()
+    Rayfield:Notify({Title="📂 Cargado", Content=#positions.." puntos cargados", Duration=3})
+end
+
+local function BorrarRuta()
+    positions = {}
+    LimpiarPuntos()
+    PuntoActual = 1
+    if delfile and isfile(RutaArchivo) then delfile(RutaArchivo) end
+    Rayfield:Notify({Title="🗑 Borrado", Content="Ruta eliminada", Duration=3})
+end
+
+-- 🪟 INTERFAZ
+local Window = Rayfield:CreateWindow({
+    Name = "🔥 YUPITACTICO HUB",
+    ConfigurationSaving = {Enabled = false}
+})
+local Tab = Window:CreateTab("Principal", 4483362458)
+
+-- ⚙️ CONTROLES
+Tab:CreateSection("⚙️ Velocidad")
+Tab:CreateSlider({
+    Name = "⚡ Velocidad Auto‑Ruta",
+    Range = {1, 50},
+    Increment = 1,
+    CurrentValue = routeSpeed,
+    Callback = function(v) routeSpeed = v end
+})
+Tab:CreateSlider({
+    Name = "📡 Alcance Búsqueda IA",
+    Range = {10, 60},
+    Increment = 1,
+    CurrentValue = detectRange,
+    Callback = function(v) detectRange = v end
+})
+Tab:CreateSlider({
+    Name = "🏃 Velocidad Personaje",
+    Range = {10, 50},
+    Increment = 1,
+    CurrentValue = speed,
+    Callback = function(v) speed = v end
+})
+
+-- 🎥 GRABACIÓN
+Tab:CreateSection("🎥 Grabación")
+Tab:CreateToggle({
+    Name = "🎥 Grabar Ruta",
+    CurrentValue = false,
+    Callback = function(v)
+        recording = v
+        if recording then
+            positions = {}
+            LimpiarPuntos()
+            PuntoActual = 1
+            task.spawn(function()
+                while recording do
+                    task.wait(0.3)
+                    local c = LP.Character
+                    if c then
+                        local r = c:FindFirstChild("HumanoidRootPart")
+                        if r then positions[#positions+1] = r.CFrame end
+                    end
+                end
+                MostrarRuta()
+            end)
+        end
+    end
+})
+
+-- 🛸 VUELO
+Tab:CreateSection("🛸 Movimiento")
+Tab:CreateToggle({
+    Name = "🛸 Volar (+1 Altura)",
+    CurrentValue = false,
+    Callback = function(v) flyMode = v end
+})
+
+-- 🔁 RECORRIDO
+Tab:CreateToggle({
+    Name = "🔁 Iniciar / Detener Auto‑Ruta",
+    CurrentValue = false,
+    Callback = function(v)
+        playing = v
+        PuntoActual = 1
+        if playing then
+            task.spawn(function()
+                while playing do
+                    MostrarRuta()
+                    for i = PuntoActual, #positions do
+                        PuntoActual = i
+                        if not playing then break end
+                        while Pausado do task.wait(0.15) end
+                        local c = LP.Character
+                        if c then
+                            local r = c:FindFirstChild("HumanoidRootPart")
+                            if r then
+                                local finPos = positions[i].Position
+                                if flyMode then finPos = finPos + Vector3.new(0,1,0) end
+                                local t = TweenService:Create(r,
+                                    TweenInfo.new(1/routeSpeed, Enum.EasingStyle.Linear),
+                                    {CFrame = CFrame.new(finPos)}
+                                )
+                                t:Play()
+                                t.Completed:Wait()
+                                if RutaVisual[i] then RutaVisual[i]:Destroy() end
+                            end
+                        end
+                        task.wait(math.clamp(0.55 - routeSpeed*0.01, 0.05, 0.5))
+                    end
+                    PuntoActual = 1
+                end
+            end)
+        end
+    end
+})
+
+-- ↔️ MOVIMIENTO SUELO
+Tab:CreateToggle({
+    Name = "↔️ Movimiento aleatorio",
+    CurrentValue = false,
+    Callback = function(v)
+        floorFarm = v
+        task.spawn(function()
+            while floorFarm do
+                local c = LP.Character
+                if c and c:FindFirstChild("Humanoid") then
+                    c.Humanoid:Move(Vector3.new(math.random(-1,1),0,math.random(-1,1)), true)
+                    task.wait(math.random(1,3)/10)
+                    c.Humanoid:Move(Vector3.zero, true)
+                    task.wait(math.random(1,2)/10)
+                end
+                task.wait()
+            end
+        end)
+    end
+})
+
+-- 🤖 IA
+local function getClosest(root)
+    local minD = math.huge
+    local tg = nil
+    for _,plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP and plr.Character then
+            local tr = plr.Character:FindFirstChild("HumanoidRootPart")
+            if tr then
+                local d = (tr.Position - root.Position).Magnitude
+                if d < minD then minD = d; tg = plr end
+            end
+        end
+    end
+    return tg
+end
+
+Tab:CreateToggle({
+    Name = "🤖 IA Inteligente",
+    CurrentValue = false,
+    Callback = function(v)
+        aiActive = v
+        task.spawn(function()
+            while aiActive do
+                if Pausado then task.wait(0.15) continue end
+                task.wait(0.3)
+                local c = LP.Character
+                if c then
+                    local h = c:FindFirstChild("Humanoid")
+                    local r = c:FindFirstChild("HumanoidRootPart")
+                    if h and r then
+                        h.WalkSpeed = speed
+                        local tg = getClosest(r)
+                        local dir
+                        if tg and tg.Character and tg.Character:FindFirstChild("HumanoidRootPart") and (tg.Character.HumanoidRootPart.Position - r.Position).Magnitude < detectRange then
+                            dir = (r.Position - tg.Character.HumanoidRootPart.Position).Unit
+                        else
+                            dir = Vector3.new(math.random(-1,1),0,math.random(-1,1))
+                        end
+                        if dir.Magnitude < 0.1 then dir = Vector3.new(0,0,1) end
+                        h:Move(dir, true)
+                        task.wait(math.random(2,5)/10)
+                        h:Move(Vector3.zero, true)
+                    end
+                end
+            end
+        end)
+    end
+})
+
+-- 🛡️ ANTI‑AFK
+Tab:CreateToggle({
+    Name = "🛡️ Anti‑AFK",
+    CurrentValue = false,
+    Callback = function(v)
+        antiAFK = v
+        if antiAFK then
+            LP.Idled:Connect(function()
+                if antiAFK then
+                    VirtualUser:Button2Down(Vector2.zero, workspace.CurrentCamera.CFrame)
+                    task.wait(1)
+                    VirtualUser:Button2Up(Vector2.zero, workspace.CurrentCamera.CFrame)
+                end
+            end)
+        end
+    end
+})
+
+-- 💾 ARCHIVOS
+Tab:CreateSection("💾 Rutas")
+Tab:CreateButton({Name = "💾 Guardar", Callback = GuardarRuta})
+Tab:CreateButton({Name = "📂 Cargar", Callback = CargarRuta})
+Tab:CreateButton({Name = "🗑 Borrar", Callback = BorrarRuta})
+
+task.spawn(function() task.wait(2); CargarRuta() end)
+
+print("✅ SCRIPT COMPLETO CARGADO • INTERFAZ LISTA")
